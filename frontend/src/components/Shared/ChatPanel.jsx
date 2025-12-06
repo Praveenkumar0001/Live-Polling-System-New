@@ -5,12 +5,13 @@ import ParticipantsPanel from './ParticipantsPanel';
 import '../../styles/ChatPanel.css';
 
 const ChatPanel = ({ onClose, isTeacher }) => {
-  const { emit, on } = useSocket();
+  const { emit, on, socket } = useSocket();
   const [activeTab, setActiveTab] = useState('chat');
   const [messageText, setMessageText] = useState('');
   const [messages, setMessages] = useState([]);
   const [participants, setParticipants] = useState([]);
   const messagesEndRef = useRef(null);
+  const currentUserId = sessionStorage.getItem('userId');
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -21,41 +22,90 @@ const ChatPanel = ({ onClose, isTeacher }) => {
   }, [messages]);
 
   useEffect(() => {
+    console.log('=== CHAT PANEL MOUNTED ===');
+    console.log('Socket ID:', socket?.id);
+    console.log('Socket connected:', socket?.connected);
+    console.log('Current User ID:', currentUserId);
+    console.log('Is Teacher:', isTeacher);
+
+    if (!socket || !socket.connected) {
+      console.warn('[ChatPanel] Socket not ready');
+      return;
+    }
+
     // Listen for chat messages
     const cleanupMessage = on(SOCKET_EVENTS.CHAT_MESSAGE, (message) => {
-      setMessages(prev => [...prev, message]);
+      console.log('[ChatPanel] 💬 New message received:', message);
+      setMessages(prev => {
+        // Avoid duplicates
+        if (prev.some(m => m.id === message.id)) {
+          return prev;
+        }
+        const newMessages = [...prev, message];
+        console.log('[ChatPanel] Total messages now:', newMessages.length);
+        return newMessages;
+      });
     });
 
     // Listen for chat history
     const cleanupHistory = on(SOCKET_EVENTS.CHAT_HISTORY, (history) => {
-      setMessages(history);
+      console.log('[ChatPanel] 📜 Chat history received:', history?.length || 0, 'messages');
+      if (Array.isArray(history)) {
+        setMessages(history);
+      }
     });
 
     // Listen for participants updates
     const cleanupParticipants = on(SOCKET_EVENTS.PARTICIPANTS_UPDATE, (participantsList) => {
-      setParticipants(participantsList);
+      console.log('[ChatPanel] 👥 Participants update received:', participantsList?.length || 0);
+      if (Array.isArray(participantsList)) {
+        console.log('[ChatPanel] Participants:', participantsList.map(p => `${p.name} (${p.role})`).join(', '));
+        setParticipants(participantsList);
+      }
     });
 
+    console.log('[ChatPanel] ✅ Event listeners registered');
+
     return () => {
+      console.log('[ChatPanel] Cleaning up event listeners');
       if (cleanupMessage) cleanupMessage();
       if (cleanupHistory) cleanupHistory();
       if (cleanupParticipants) cleanupParticipants();
     };
-  }, [on]);
+  }, [on, socket, currentUserId, isTeacher]);
+
+  // Log when participants state changes
+  useEffect(() => {
+    console.log('[ChatPanel] Participants state updated:', participants.length, 'participants');
+    const students = participants.filter(p => p.role === 'student');
+    const teachers = participants.filter(p => p.role === 'teacher');
+    console.log('[ChatPanel] Students:', students.length, '| Teachers:', teachers.length);
+  }, [participants]);
 
   const handleSendMessage = (e) => {
     e.preventDefault();
-    if (messageText.trim()) {
-      emit(SOCKET_EVENTS.CHAT_MESSAGE, { text: messageText.trim() });
-      setMessageText('');
+    
+    const trimmedMessage = messageText.trim();
+    if (!trimmedMessage) {
+      console.warn('[ChatPanel] Empty message, not sending');
+      return;
     }
+
+    console.log('[ChatPanel] 📤 Sending message:', trimmedMessage);
+    emit(SOCKET_EVENTS.CHAT_MESSAGE, { text: trimmedMessage });
+    setMessageText('');
   };
 
   const handleKickParticipant = (userId) => {
-    if (window.confirm('Are you sure you want to kick this student?')) {
-      emit(SOCKET_EVENTS.PARTICIPANT_KICK, { userId });
+    if (!window.confirm('Are you sure you want to kick this student?')) {
+      return;
     }
+    
+    console.log('[ChatPanel] 🥾 Kicking participant:', userId);
+    emit(SOCKET_EVENTS.PARTICIPANT_KICK, { userId });
   };
+
+  const studentCount = participants.filter(p => p.role === 'student').length;
 
   return (
     <div className="chat-panel-overlay" onClick={onClose}>
@@ -64,18 +114,27 @@ const ChatPanel = ({ onClose, isTeacher }) => {
           <div className="chat-tabs">
             <button
               className={`chat-tab ${activeTab === 'chat' ? 'active' : ''}`}
-              onClick={() => setActiveTab('chat')}
+              onClick={() => {
+                console.log('[ChatPanel] Switching to Chat tab');
+                setActiveTab('chat');
+              }}
             >
               Chat
             </button>
             <button
               className={`chat-tab ${activeTab === 'participants' ? 'active' : ''}`}
-              onClick={() => setActiveTab('participants')}
+              onClick={() => {
+                console.log('[ChatPanel] Switching to Participants tab');
+                console.log('[ChatPanel] Current participants:', participants);
+                setActiveTab('participants');
+              }}
             >
               Participants
-              <span className="participant-count">
-                {participants.filter(p => p.role === 'student').length}
-              </span>
+              {studentCount > 0 && (
+                <span className="participant-count">
+                  {studentCount}
+                </span>
+              )}
             </button>
           </div>
           <button className="close-btn" onClick={onClose} aria-label="Close">
@@ -97,15 +156,21 @@ const ChatPanel = ({ onClose, isTeacher }) => {
                     <p>{UI_MESSAGES.NO_MESSAGES}</p>
                   </div>
                 ) : (
-                  messages.map((msg) => (
-                    <div key={msg.id} className="chat-message">
-                      <div className="message-header">
-                        <span className="message-user">{msg.userName}</span>
-                        <span className="message-time">{formatTimestamp(msg.timestamp)}</span>
+                  messages.map((msg) => {
+                    const isOwnMessage = msg.userId === currentUserId;
+                    return (
+                      <div 
+                        key={msg.id} 
+                        className={`chat-message ${isOwnMessage ? 'own-message' : ''}`}
+                      >
+                        <div className="message-header">
+                          <span className="message-user">{msg.userName}</span>
+                          <span className="message-time">{formatTimestamp(msg.timestamp)}</span>
+                        </div>
+                        <div className="message-text">{msg.text}</div>
                       </div>
-                      <div className="message-text">{msg.text}</div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
                 <div ref={messagesEndRef} />
               </div>

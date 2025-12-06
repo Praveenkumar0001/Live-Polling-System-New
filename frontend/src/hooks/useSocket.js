@@ -1,94 +1,126 @@
-import { useEffect, useState, useCallback } from 'react';
+// frontend/src/hooks/useSocket.js
+// Make sure your hook returns socket like this:
+
+import { useEffect, useState } from 'react';
 import io from 'socket.io-client';
-import { SOCKET_URL } from '../utils/constants';
 
-// SINGLE GLOBAL SOCKET
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:3001';
+
 let socket = null;
-let isInitializing = false;
-let initPromise = null;
+let socketPromise = null;
 
-const initSocket = () => {
-  if (socket) return Promise.resolve(socket);
-  if (initPromise) return initPromise;
+const initializeSocket = () => {
+  if (socket && socket.connected) {
+    console.log('[SOCKET] Already connected:', socket.id);
+    return Promise.resolve(socket);
+  }
 
-  isInitializing = true;
-  
-  initPromise = new Promise((resolve) => {
-    console.log('🔌 Creating socket connection to:', SOCKET_URL);
-    
+  if (socketPromise) {
+    console.log('[SOCKET] Connection in progress...');
+    return socketPromise;
+  }
+
+  console.log('[SOCKET] Initializing new connection to:', SOCKET_URL);
+
+  socketPromise = new Promise((resolve, reject) => {
     socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionAttempts: 5,
       reconnectionDelay: 1000,
-      autoConnect: true
+      reconnectionAttempts: 5
     });
 
     socket.on('connect', () => {
-      console.log('✅ Socket CONNECTED:', socket.id);
-      isInitializing = false;
+      console.log('[SOCKET] ✅ Connected:', socket.id);
+      socketPromise = null;
       resolve(socket);
-    });
-
-    socket.on('disconnect', (reason) => {
-      console.log('❌ Socket DISCONNECTED:', reason);
     });
 
     socket.on('connect_error', (error) => {
-      console.error('🔴 Connection error:', error.message);
+      console.error('[SOCKET] ❌ Connection error:', error);
+      socketPromise = null;
+      reject(error);
     });
 
-    // If already connected, resolve immediately
-    if (socket.connected) {
-      isInitializing = false;
-      resolve(socket);
-    }
+    socket.on('disconnect', (reason) => {
+      console.log('[SOCKET] Disconnected:', reason);
+    });
+
+    setTimeout(() => {
+      if (!socket.connected) {
+        console.error('[SOCKET] Connection timeout');
+        socketPromise = null;
+        reject(new Error('Connection timeout'));
+      }
+    }, 10000);
   });
 
-  return initPromise;
+  return socketPromise;
 };
 
 export const useSocket = () => {
   const [connected, setConnected] = useState(false);
-  const [currentSocket, setCurrentSocket] = useState(null);
 
   useEffect(() => {
-    initSocket().then((sock) => {
-      setCurrentSocket(sock);
-      setConnected(sock.connected);
+    initializeSocket().catch(console.error);
 
-      const handleConnect = () => setConnected(true);
-      const handleDisconnect = () => setConnected(false);
+    if (socket) {
+      const handleConnect = () => {
+        console.log('[useSocket] Connected');
+        setConnected(true);
+      };
 
-      sock.on('connect', handleConnect);
-      sock.on('disconnect', handleDisconnect);
+      const handleDisconnect = () => {
+        console.log('[useSocket] Disconnected');
+        setConnected(false);
+      };
+
+      socket.on('connect', handleConnect);
+      socket.on('disconnect', handleDisconnect);
+
+      if (socket.connected) {
+        setConnected(true);
+      }
 
       return () => {
-        sock.off('connect', handleConnect);
-        sock.off('disconnect', handleDisconnect);
+        socket.off('connect', handleConnect);
+        socket.off('disconnect', handleDisconnect);
       };
-    });
+    }
   }, []);
 
-  const emit = useCallback((event, data) => {
+  const emit = (event, data) => {
     if (socket && socket.connected) {
-      console.log(`📤 Emitting ${event}`);
+      console.log(`[SOCKET] Emitting ${event}:`, data);
       socket.emit(event, data);
-      return true;
+    } else {
+      console.error('[SOCKET] Cannot emit, not connected');
     }
-    console.error(`❌ Cannot emit ${event} - not connected`);
-    return false;
-  }, []);
+  };
 
-  const on = useCallback((event, handler) => {
+  const on = (event, callback) => {
     if (socket) {
-      socket.on(event, handler);
-      return () => socket.off(event, handler);
+      console.log(`[SOCKET] Registering listener for: ${event}`);
+      socket.on(event, callback);
+      
+      return () => {
+        console.log(`[SOCKET] Removing listener for: ${event}`);
+        socket.off(event, callback);
+      };
     }
-  }, []);
+    return () => {};
+  };
 
-  return { socket: currentSocket, connected, emit, on };
+  return {
+    socket,
+    connected,
+    emit,
+    on
+  };
 };
 
-export const getSocket = () => socket;
-export const waitForSocket = () => initSocket();
+export const waitForSocket = () => {
+  return initializeSocket();
+};
+
+export default useSocket;

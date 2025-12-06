@@ -1,14 +1,10 @@
-/**
- * Validation utilities for Live Polling System
- */
-
 const validateUserJoin = (data) => {
   if (!data) {
-    return 'User data is required';
+    return 'Join data is required';
   }
 
   if (!data.name || typeof data.name !== 'string') {
-    return 'Name is required and must be a string';
+    return 'Name is required';
   }
 
   if (data.name.trim().length === 0) {
@@ -20,7 +16,7 @@ const validateUserJoin = (data) => {
   }
 
   if (!data.role || !['student', 'teacher'].includes(data.role)) {
-    return 'Role must be either "student" or "teacher"';
+    return 'Invalid role';
   }
 
   return null;
@@ -32,15 +28,15 @@ const validateQuestionCreate = (data) => {
   }
 
   if (!data.text || typeof data.text !== 'string') {
-    return 'Question text is required and must be a string';
+    return 'Question text is required';
   }
 
   if (data.text.trim().length === 0) {
-    return 'Question text cannot be empty';
+    return 'Question cannot be empty';
   }
 
   if (data.text.length > 500) {
-    return 'Question text is too long (max 500 characters)';
+    return 'Question is too long (max 500 characters)';
   }
 
   if (!Array.isArray(data.options)) {
@@ -48,33 +44,31 @@ const validateQuestionCreate = (data) => {
   }
 
   if (data.options.length < 2) {
-    return 'Question must have at least 2 options';
+    return 'At least 2 options are required';
   }
 
   if (data.options.length > 6) {
-    return 'Question cannot have more than 6 options';
+    return 'Maximum 6 options allowed';
   }
 
   for (let i = 0; i < data.options.length; i++) {
     const option = data.options[i];
     
     if (!option.text || typeof option.text !== 'string') {
-      return `Option ${i + 1} must have text`;
+      return `Option ${i + 1} text is required`;
     }
 
     if (option.text.trim().length === 0) {
-      return `Option ${i + 1} text cannot be empty`;
+      return `Option ${i + 1} cannot be empty`;
     }
 
     if (option.text.length > 200) {
-      return `Option ${i + 1} text is too long (max 200 characters)`;
+      return `Option ${i + 1} is too long (max 200 characters)`;
     }
   }
 
-  if (data.duration !== undefined) {
-    if (typeof data.duration !== 'number' || data.duration < 10 || data.duration > 300) {
-      return 'Duration must be between 10 and 300 seconds';
-    }
+  if (typeof data.duration !== 'number' || data.duration < 10 || data.duration > 300) {
+    return 'Duration must be between 10 and 300 seconds';
   }
 
   return null;
@@ -90,31 +84,11 @@ const validateAnswer = (data) => {
   }
 
   if (typeof data.optionIndex !== 'number') {
-    return 'Option index is required and must be a number';
+    return 'Option index is required';
   }
 
   if (data.optionIndex < 0) {
-    return 'Option index must be non-negative';
-  }
-
-  return null;
-};
-
-const validateChatMessage = (data) => {
-  if (!data) {
-    return 'Message data is required';
-  }
-
-  if (!data.text || typeof data.text !== 'string') {
-    return 'Message text is required and must be a string';
-  }
-
-  if (data.text.trim().length === 0) {
-    return 'Message cannot be empty';
-  }
-
-  if (data.text.length > 500) {
-    return 'Message is too long (max 500 characters)';
+    return 'Invalid option index';
   }
 
   return null;
@@ -123,6 +97,5 @@ const validateChatMessage = (data) => {
 module.exports = {
   validateUserJoin,
   validateQuestionCreate,
-  validateAnswer,
-  validateChatMessage
+  validateAnswer
 };
